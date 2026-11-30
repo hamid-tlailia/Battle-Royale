@@ -488,6 +488,60 @@ namespace LastWar
             }
         }
 
+        static Material plinthMat;
+        /// <summary>a house standing higher than the ground under part of it (a slope, or seated on its highest corner):
+        /// a stone foundation under its whole footprint, down into the ground - no floating base, no gap under the walls</summary>
+        static void Plinth(Transform root, GameObject inst)
+        {
+            if (currentMap == null) return;
+            // the footprint in the house's own frame (its renderers' corners brought into it)
+            Bounds lb = default; bool any = false;
+            foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                Bounds wb = r.bounds;
+                for (int c = 0; c < 8; c++)
+                {
+                    Vector3 w = wb.center + Vector3.Scale(wb.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                    Vector3 l = root.InverseTransformPoint(w);
+                    if (!any) { lb = new Bounds(l, Vector3.zero); any = true; } else lb.Encapsulate(l);
+                }
+            }
+            if (!any || lb.size.x < 2f || lb.size.z < 2f) return;
+            // the lowest ground under it (corners, edge middles, centre)
+            float baseY = root.TransformPoint(new Vector3(lb.center.x, lb.min.y, lb.center.z)).y, low = float.MaxValue;
+            for (int ix = 0; ix <= 2; ix++)
+                for (int iz = 0; iz <= 2; iz++)
+                {
+                    Vector3 w = root.TransformPoint(new Vector3(Mathf.Lerp(lb.min.x, lb.max.x, ix * 0.5f), lb.min.y, Mathf.Lerp(lb.min.z, lb.max.z, iz * 0.5f)));
+                    low = Mathf.Min(low, currentMap.HeightAt(-w.x, w.z));
+                }
+            float gap = baseY - low;
+            if (gap < 0.08f || gap > 6f) return;
+            if (plinthMat == null) plinthMat = NewLit(new Color(.47f, .45f, .42f));
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube); go.name = "plinth";
+            UnityEngine.Object.Destroy(go.GetComponent<Collider>()); // (the house's own collider stands on it; walking on the step is the ground's)
+            go.transform.SetParent(root, false);
+            float h = gap + 0.35f; // (down into the ground a little)
+            Vector3 sc = root.lossyScale; float sy = Mathf.Abs(sc.y) > 1e-4f ? sc.y : 1f;
+            go.transform.localPosition = new Vector3(lb.center.x, lb.min.y - (h / sy) * 0.5f + 0.02f / sy, lb.center.z);
+            go.transform.localScale = new Vector3(lb.size.x * 0.97f, h / sy, lb.size.z * 0.97f);
+            go.GetComponent<Renderer>().sharedMaterial = plinthMat;
+            go.layer = root.gameObject.layer;
+        }
+        /// <summary>a point under a house's roof (inside its box, below its top): the roof's height there, for a
+        /// parachute landing on top rather than inside</summary>
+        public static bool UnderRoof(Vector3 p, out float roofY)
+        {
+            roofY = 0f;
+            foreach (var kv in propBounds)
+            {
+                Bounds b = kv.Value;
+                if (p.x < b.min.x || p.x > b.max.x || p.z < b.min.z || p.z > b.max.z || p.y > b.max.y + 0.3f || p.y < b.min.y - 1f) continue;
+                if (Physics.Raycast(new Vector3(p.x, b.max.y + 2f, p.z), Vector3.down, out RaycastHit h, b.size.y + 4f, ~(1 << PlayerLayer), QueryTriggerInteraction.Ignore) && h.point.y > p.y + 0.3f)
+                { roofY = h.point.y; return true; }
+            }
+            return false;
+        }
         static void BedRock(Transform root, float embed)
         {
             Bounds lb = GunFrame.LocalBounds(root);
@@ -548,6 +602,7 @@ namespace LastWar
                     Bounds b = new Bounds(root.transform.position, Vector3.zero);
                     foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true)) b.Encapsulate(r.bounds);
                     propBounds[p] = b;
+                    Plinth(root.transform, inst);
                 }
                 // glTFast's own shaders draw grey / nothing in player builds: use URP Lit with the same colour + texture
                 foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))

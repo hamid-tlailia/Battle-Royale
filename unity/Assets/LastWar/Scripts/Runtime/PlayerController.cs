@@ -598,6 +598,44 @@ namespace LastWar
         // ---------------------------------------------------------------- driving a jeep
         CapsuleCollider seatCol; bool plantWas; float lastCarLook = -9f;
         float celebAng = -9999f, celebDist, celebH;
+        static int OpenMask => ~((1 << MapBuilder.PlayerLayer) | (1 << MapBuilder.CoverLayer));
+        /// <summary>room to dance at a foot point: nothing within 1 m round the body, and the most open way (degrees)
+        /// with its free distance at head height</summary>
+        static bool Room(Vector3 foot, out float face, out float free)
+        {
+            face = 0f; free = 0f;
+            if (Physics.CheckCapsule(foot + Vector3.up * 1.25f, foot + Vector3.up * 2.2f, 1.0f, OpenMask, QueryTriggerInteraction.Ignore)) return false;
+            for (int a = 0; a < 16; a++)
+            {
+                float ang = a * 22.5f; Vector3 d = Quaternion.Euler(0, ang, 0) * Vector3.forward;
+                float dist = Physics.Raycast(foot + Vector3.up * 1.5f, d, out RaycastHit h, 6f, OpenMask, QueryTriggerInteraction.Ignore) ? h.distance : 6f;
+                // the side the camera comes to (front, a little to one side) needs the room, and its neighbours too
+                float d2 = Physics.Raycast(foot + Vector3.up * 1.5f, Quaternion.Euler(0, 25f, 0) * d, out RaycastHit h2, 6f, OpenMask, QueryTriggerInteraction.Ignore) ? h2.distance : 6f;
+                float m = Mathf.Min(dist, d2);
+                if (m > free) { free = m; face = ang; }
+            }
+            return true;
+        }
+        /// <summary>where the winner dances: here if there is room, else the nearest open ground within 12 m</summary>
+        static bool OpenSpot(Vector3 at, out Vector3 spot, out float face)
+        {
+            spot = at;
+            if (Room(at, out face, out float free) && free >= 4.4f) return false; // (room enough: he stays)
+            float[] rings = { 1.5f, 3f, 4.5f, 6f, 8f, 10f, 12f };
+            foreach (float r in rings)
+                for (int a = 0; a < 16; a++)
+                {
+                    Vector3 c = at + Quaternion.Euler(0, a * 22.5f, 0) * Vector3.forward * r;
+                    if (!Physics.Raycast(c + Vector3.up * 6f, Vector3.down, out RaycastHit g, 14f, OpenMask, QueryTriggerInteraction.Ignore)) continue;
+                    Vector3 foot = g.point;
+                    if (Mathf.Abs(foot.y - at.y) > 2.5f || g.normal.y < 0.8f || (MapBuilder.SeaLevel > -999f && foot.y < MapBuilder.SeaLevel + 0.1f)) continue;
+                    // (not on a roof or through a wall: the way there is clear at waist height)
+                    Vector3 w = at + Vector3.up * 1.0f, to = foot + Vector3.up * 1.0f - w;
+                    if (Physics.Raycast(w, to.normalized, to.magnitude, OpenMask, QueryTriggerInteraction.Ignore)) continue;
+                    if (Room(foot, out float f2, out float fr2) && fr2 >= 4.4f) { spot = foot + Vector3.up * 0.05f; face = f2; return true; }
+                }
+            return false;
+        }
         public void EnterVehicle(Vehicle v)
         {
             if (v == null || v.driver != null) return;
@@ -661,7 +699,19 @@ namespace LastWar
                 Celebrate.Dancer.GetComponent<SoldierBody>()?.SetVisible(true); // (scoped when the last one fell: hidden)
                 Vector3 dLook = t.position + Vector3.up * 1.55f, fwd = Vector3.ProjectOnPlane(t.forward, Vector3.up).normalized;
                 Vector3 rel = cam.transform.position - dLook; rel.y = 0;
-                if (celebAng < -999f) { celebAng = Mathf.Atan2(rel.x, rel.z) * Mathf.Rad2Deg; celebDist = Mathf.Max(2.5f, rel.magnitude); celebH = cam.transform.position.y - dLook.y; }
+                if (celebAng < -999f)
+                {
+                    // won in a tight place (by a rock, in a house): the dance moves to the nearest open ground, facing
+                    // the most open way - the camera has room and the arms go through no wall
+                    if (OpenSpot(t.position, out Vector3 spot, out float face))
+                    {
+                        var dcc = t.GetComponent<CharacterController>(); bool on = dcc != null && dcc.enabled; if (on) dcc.enabled = false;
+                        t.position = spot; t.rotation = Quaternion.Euler(0, face, 0); if (on) dcc.enabled = true;
+                        dLook = t.position + Vector3.up * 1.55f; fwd = Vector3.ProjectOnPlane(t.forward, Vector3.up).normalized;
+                        rel = cam.transform.position - dLook; rel.y = 0;
+                    }
+                    celebAng = Mathf.Atan2(rel.x, rel.z) * Mathf.Rad2Deg; celebDist = Mathf.Max(2.5f, rel.magnitude); celebH = cam.transform.position.y - dLook.y;
+                }
                 float want = Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg + 20f;
                 float k = 1f - Mathf.Exp(-Time.deltaTime * 2.2f);
                 celebAng = Mathf.MoveTowardsAngle(celebAng, want, Mathf.Max(20f, Mathf.Abs(Mathf.DeltaAngle(celebAng, want)) * 1.8f) * Time.deltaTime);

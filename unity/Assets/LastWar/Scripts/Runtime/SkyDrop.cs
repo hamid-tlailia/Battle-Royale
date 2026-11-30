@@ -164,6 +164,8 @@ namespace LastWar
             Vector2 flat = new Vector2(p.x, p.z); float lim = playRadius - 4;
             if (flat.magnitude > lim) { flat = flat.normalized * lim; p.x = flat.x; p.z = flat.y; }
             float g2 = GroundBelow(p);
+            // coming down into a house (the body went through its wall or roof): onto the roof instead
+            if (MapBuilder.UnderRoof(p, out float roof)) { p.y = roof + 0.05f; f.air = 0; f.airVel = Vector3.zero; t.position = p; cc.enabled = true; return; }
             if (p.y - g2 < 0.3f)
             {
                 // touch down (ground or a roof)

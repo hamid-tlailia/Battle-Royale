@@ -1562,7 +1562,15 @@ namespace LastWar
                     snowball.GetComponent<Renderer>().sharedMaterial = MapBuilder.NewLit(new Color(.82f, .94f, 1f));
                 }
                 snowball.gameObject.SetActive(visible);
-                snowball.position = handR.position + transform.forward * 0.06f;
+                // in the palm: between the wrist and the middle finger's root, on the palm's side (it hung in front of the hand)
+                Transform mid = PoseBone("RightHandMiddle1"), idx = PoseBone("RightHandIndex1"), pky = PoseBone("RightHandPinky1");
+                if (mid != null && idx != null && pky != null)
+                {
+                    Vector3 f = mid.position - handR.position, l = idx.position - pky.position;
+                    Vector3 palm = Vector3.Cross(f, l).normalized; // (right hand: fingers x thumb side = out of the palm)
+                    snowball.position = Vector3.Lerp(handR.position, mid.position, 0.75f) + palm * 0.05f;
+                }
+                else snowball.position = handR.position + transform.forward * 0.06f;
             }
             else if (snowball != null) snowball.gameObject.SetActive(false);
             // gun: the right hand closes on the pistol grip, the left hand holds the handguard from below
